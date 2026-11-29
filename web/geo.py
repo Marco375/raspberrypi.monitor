@@ -16,6 +16,8 @@ database instead of the clock, so the review shows real colours.
 
 from collector import config, db as dbmod
 
+from .insights import LOOKUP_FAILED
+
 # City-level positions only (the site and the repo are public). name: (lat, lon, place shown).
 CITIES = {
     "Johannesburg": (-26.20, 28.05, "Johannesburg"),
@@ -63,6 +65,24 @@ def lost_pings(row):
     if row.get("loss_pct") is not None and row.get("sent"):
         return round(row["loss_pct"] / 100 * row["sent"])
     return 0
+
+
+def measured_latest(db, row):
+    """The latest round that was really measured. A round that failed only because the target's
+    name couldn't be looked up, while other pings in the same round got replies, is "not measured"
+    (the router's DNS, not the line; same rule as the drops in S03-03), so the round before it is
+    used. Returns (row, ts of the skipped round or None)."""
+    def lookup_only(r):
+        return (r["status"] != "ok" and (r.get("error") or "").startswith(LOOKUP_FAILED)
+                and db.execute("SELECT 1 FROM pings WHERE ts=? AND status='ok' LIMIT 1", (r["ts"],)).fetchone())
+    if row is None or not lookup_only(row):
+        return row, None
+    for r in db.execute("SELECT * FROM pings WHERE city=? AND connection IS ? AND ts<? ORDER BY ts DESC LIMIT 10",
+                        (row["city"], row["connection"], row["ts"])):
+        r = dict(r)
+        if not lookup_only(r):
+            return r, row["ts"]
+    return None, row["ts"]
 
 
 def judge(settings, latest, usual, n_usual, ref_now):
@@ -116,7 +136,7 @@ def map_data(db, settings, now, connection=None):
         if place is None:
             missing.append(t["city"])
             continue
-        row = latest.get(t["city"])
+        row, skipped = measured_latest(db, latest.get(t["city"]))
         usual, n = dbmod.ping_baseline(db, t["city"], conn, since)
         status, reason = judge(settings, row, usual, n, ref_now)
         ms = row.get("median_ms") if row and row["status"] == "ok" else None
@@ -128,6 +148,7 @@ def map_data(db, settings, now, connection=None):
                 "loss_pct": row.get("loss_pct"), "lost": lost_pings(row), "sent": row.get("sent"),
                 "jitter_ms": None if row.get("jitter_ms") is None else round(row["jitter_ms"], 2),
                 "error": row.get("error")},
+            "lookup_failed_ts": skipped,
             "usual": None if usual is None else round(usual, 1), "usual_readings": n,
             "diff": None if ms is None or usual is None else round(ms - usual, 1),
             "spark": sparkline(db, t["city"], conn, ref_now),
