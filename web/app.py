@@ -13,6 +13,8 @@ from flask import Flask, Response, abort, jsonify, request, send_file, send_from
 
 from collector import archive, config, db as dbmod, health, sync, system
 
+from . import insights
+
 # range: (span, chart bucket). 24 hours is drawn from the detailed readings; the longer ranges
 # from the hourly summaries (plus detail for the hour not summarised yet). The buckets keep every
 # chart line at or under about 500 points (24h: 288, 7d: 168, 30d: 240, 1y: 365), however many
@@ -22,6 +24,8 @@ RANGES = {"24h": (24 * 3600, 300), "7d": (7 * 86400, 3600), "30d": (30 * 86400, 
 # Chart data for the longer ranges is kept in memory this long and shared by every visitor. Those
 # charts only gain a point an hour (or every 3 hours, or a day), so a few minutes old is fine.
 LONG_RANGE_CACHE_SECONDS = 180
+# Records look at every stored ping round, so they're worked out at most every 15 minutes.
+RECORDS_CACHE_SECONDS = 900
 
 
 def rounded(rows, places=2):
@@ -99,6 +103,7 @@ def create_app(settings, db_path=None, now=time.time, jobs_fn=None, apt_fn=None,
     nets = settings["web"].get("local_only_networks") or (PRIVATE_NETWORKS if env == "dev" else [])
     local_only = [ipaddress.ip_network(n) for n in nets]
     cache = TTLCache(LONG_RANGE_CACHE_SECONDS, clock)
+    records_cache = TTLCache(RECORDS_CACHE_SECONDS, clock)
     tz = settings["schedule"]["timezone"]
     jobs_fn = jobs_fn or (lambda: system.job_status(tz))
     apt_fn = apt_fn or health.read_apt_history
@@ -231,6 +236,51 @@ def create_app(settings, db_path=None, now=time.time, jobs_fn=None, apt_fn=None,
             return {"bucket_seconds": bucket, "cities": cities, "rows": rounded(rows)}
         return chart_json("pings", make)
 
+    def cached_json(key, make, store=None):
+        body, hit = (store or cache).get(key, make)
+        resp = jsonify(body)
+        resp.headers["X-Cache"] = "hit" if hit else "miss"
+        return resp
+
+    # ---- internet weather, stats, records and health score (web/insights.py) ----
+
+    @app.get("/api/weather")
+    def weather():
+        span, _, _ = arg_range()
+        conn = arg_conn()
+        metric = request.args.get("metric", "download")
+        if metric not in insights.METRICS:
+            abort(400, "metric must be download, ping or drops")
+
+        def make():
+            with db() as d:
+                return insights.weather(d, settings, int(now()) - span, metric, conn)
+        return cached_json(("weather", request.args.get("range", "24h"), conn, metric), make)
+
+    @app.get("/api/stats")
+    def stats():
+        span, _, _ = arg_range()
+        conn = arg_conn()
+
+        def make():
+            with db() as d:
+                return insights.stats(d, settings, int(now()) - span, conn)
+        return cached_json(("stats", request.args.get("range", "24h"), conn), make)
+
+    @app.get("/api/records")
+    def records():
+        def make():
+            with db() as d:
+                return insights.records(d, settings, now())
+        return cached_json(("records",), make, records_cache)
+
+    @app.get("/api/health-score")
+    def health_score():
+        def make():
+            with db() as d:
+                return insights.health_score(d, settings, now())
+        return cached_json(("health-score",), make)
+
     @app.get("/api/speedtests")
     def speedtests():
         limit = min(max(int(request.args.get("limit", 50)), 1), 500)
@@ -252,7 +302,9 @@ def create_app(settings, db_path=None, now=time.time, jobs_fn=None, apt_fn=None,
             warns, _, last, pings = health.gather_warnings(settings, d, t)
             sysrow = system_now(d, jobs)
             _, last_ok = dbmod.latest_speedtests(d)
+            hottest = insights.hottest_week(d, t)
         return jsonify(now=t, timezone=tz, system=sysrow, warnings=warns, speedtest=last, speedtest_ok=last_ok,
+                       hottest_week=hottest,
                        pings=pings, ping_city=settings["warnings"]["ping_city"], next_restart=next_restart(jobs),
                        limits=settings["warnings"])
 

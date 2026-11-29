@@ -31,6 +31,19 @@
   <div class="env-banner warn" id="sync-banner" role="alert" hidden></div>
   <!-- ===== Overview ===== -->
   <section class="tab" id="tab-overview" hidden>
+    <div class="two">
+      <div class="card">
+        <h2>Internet health <span class="hint">(last 24 hours)</span></h2>
+        <div class="stateful sk-block" data-sk="score"><div id="score-body"></div></div>
+      </div>
+      <div class="card">
+        <h2>Pi vitals</h2>
+        <div class="big">
+          <div><span class="lbl">Since last restart</span><span id="ov-up" data-sk="overview">–</span><small id="ov-up-sub"></small></div>
+          <div><span class="lbl">Hottest this week</span><span id="ov-hot" data-sk="overview">–</span><small id="ov-hot-sub"></small></div>
+        </div>
+      </div>
+    </div>
     <div class="card" id="ov-warn-card">
       <h2>Warnings</h2>
       <ul class="warnings sk-block-sm" id="ov-warnings" data-sk="overview"><li class="muted">Loading…</li></ul>
@@ -92,6 +105,10 @@
         <button type="button" data-v="all" class="on" aria-pressed="true">Both</button><button type="button" data-v="wifi" aria-pressed="false">Wi-Fi</button><button type="button" data-v="cable" aria-pressed="false">Cable</button>
       </div>
     </div>
+    <section class="card">
+      <h2>At a glance <span class="hint" id="stats-hint"></span></h2>
+      <div class="stateful sk-block" data-sk="stats"><div class="stats" id="stats-grid"></div></div>
+    </section>
     <div class="two">
       <div class="card" id="speed-now">
         <h2>Latest speed test</h2>
@@ -114,6 +131,23 @@
     <section class="card">
       <h2>Delay per city <span class="hint">(median ping; log scale; cable shown dashed)</span></h2>
       <div class="chart tall" data-sk="pings"><canvas id="c-ping"></canvas></div>
+    </section>
+    <section class="card">
+      <h2>Internet weather <span class="hint">(average for each hour of the week, Johannesburg time)</span></h2>
+      <div class="controls wx-controls">
+        <div class="seg" id="wx-metric" role="group" aria-label="What to show">
+          <button type="button" data-v="download" class="on" aria-pressed="true">Download</button><button type="button" data-v="ping" aria-pressed="false">Ping</button><button type="button" data-v="drops" aria-pressed="false">Drops</button>
+        </div>
+        <div class="seg" id="wx-range" role="group" aria-label="Period">
+          <button type="button" data-v="7d" aria-pressed="false">7 days</button><button type="button" data-v="30d" class="on" aria-pressed="true">30 days</button><button type="button" data-v="1y" aria-pressed="false">1 year</button>
+        </div>
+      </div>
+      <div class="stateful sk-block" data-sk="weather"><div id="wx-grid"></div></div>
+      <p class="meta" id="wx-detail" aria-live="polite">Tap or point at a square to see its numbers.</p>
+    </section>
+    <section class="card">
+      <h2>Records</h2>
+      <div class="stateful sk-block-sm" data-sk="records"><div class="stats" id="rec-grid"></div></div>
     </section>
     <section class="card">
       <h2>Recent speed tests</h2>

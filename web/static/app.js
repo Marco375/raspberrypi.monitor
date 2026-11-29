@@ -2,7 +2,7 @@
 // Raspberry Pi Monitor. Tabs: Overview, System, Network, Events, each at its own address.
 // Data comes from /api/*; Chart.js is served from the Pi itself. Read-only.
 
-const state = { range: "24h", conn: "all", sysRange: "24h", evType: "all", tab: "overview" };
+const state = { range: "24h", conn: "all", sysRange: "24h", evType: "all", tab: "overview", wxMetric: "download", wxRange: "30d" };
 // Times are shown in the Pi's time zone (from settings.toml), whatever device the page is opened on.
 let TZ = "Africa/Johannesburg";
 const charts = {};
@@ -252,6 +252,11 @@ async function loadOverview(signal) {
       <span>${p.status === "ok" ? num(p.median_ms) : "failed"}</span><small>${p.status === "ok" ? "ms" : ""}</small></div>`).join("")}</div>
       <p class="meta">${esc(ago(d.pings[0].ts, d.now))} · loss ${num(d.pings[0].loss_pct, 0)}% · jitter ${num(d.pings[0].jitter_ms)} ms</p>`
     : `<p class="muted">No ping in the last hour.</p>`);
+  setHTML("ov-up", s && s.uptime_s != null ? esc(upFor(s.uptime_s)) : NA);
+  setHTML("ov-up-sub", s && s.boot_ts ? `since ${esc(when(s.boot_ts))}` : "");
+  const hot = d.hottest_week;
+  setHTML("ov-hot", hot ? `${esc(num(hot.temp_c))} °C` : NA);
+  setHTML("ov-hot-sub", hot ? `${esc(when(hot.ts))} · warning above ${esc(d.limits.temp_c)} °C` : "");
   setHTML("ov-meta", `${s ? `System reading ${esc(ago(s.ts, d.now))}. Up for ${esc(upFor(s.uptime_s) || "?")}. ` : ""}` +
     `Next weekly restart: ${d.next_restart ? esc(when(d.next_restart)) : "not scheduled"}.`);
 }
@@ -462,6 +467,162 @@ function chartGroup(name, url, ids, draw) {
   });
 }
 
+// ===================== Health score, stats, internet weather, records (S03-03, S03-04) =====================
+// Worked out and cached on the Pi (web/insights.py); drawn here with the shared loading states.
+
+const BAND_TEXT = { good: "Good", fair: "Fair", poor: "Poor" };
+const bandOf = (v) => (v == null ? "" : v >= 80 ? "good" : v >= 50 ? "fair" : "poor");
+const RANGE_TEXT = { "24h": "last 24 hours", "7d": "last 7 days", "30d": "last 30 days", "1y": "last year" };
+const CONN_TEXT = { all: "both connections", wifi: "Wi-Fi", cable: "cable" };
+function fmtDur(sec) {
+  if (sec == null) return "–";
+  const m = Math.round(sec / 60);
+  if (m < 60) return `${m} min`;
+  const h = Math.floor(m / 60);
+  if (h < 48) return `${h} h ${m % 60} min`;
+  return `${Math.floor(h / 24)} days ${h % 24} h`;
+}
+const hh = (h) => `${String(h % 24).padStart(2, "0")}:00`;
+function stat(label, value, sub = "", title = "") {
+  return `<div class="stat"${title ? ` title="${esc(title)}"` : ""}><span class="lbl">${esc(label)}</span>` +
+    `<span class="v">${value}</span><span class="s">${sub}</span></div>`;
+}
+
+// ---- health score ring (Overview) ----
+const RING_C = 2 * Math.PI * 52;
+function drawScore(d) {
+  const box = document.getElementById("score-body");
+  if (d.score == null) { box.innerHTML = ""; return [false]; }
+  const ring = box.querySelector(".ring-fg");
+  const parts = d.parts.map((p) => {
+    const tip = p.used ? `${p.label}: ${p.value} ${p.unit}, scores ${p.score}/100, weight ${p.weight}` : `${p.label}: left out (${p.why_left_out})`;
+    return `<li class="${p.used ? "" : "off"}" title="${esc(tip)}"><span>${esc(p.label)}</span>` +
+      `<b>${p.value == null ? "–" : `${esc(num(p.value, p.key === "jitter" ? 2 : 1))} ${esc(p.unit)}`}</b>` +
+      (p.used ? `<span class="part-score ${bandOf(p.score)}">${p.score}</span>` : `<span class="muted">off</span>`) + `</li>`;
+  }).join("");
+  const off = d.parts.filter((p) => !p.used).map((p) => `${p.label.toLowerCase()} (${p.why_left_out})`);
+  const html = `<div class="score">
+      <svg class="ring ${d.band}" viewBox="0 0 120 120" role="img" aria-label="Internet health ${d.score} out of 100, ${BAND_TEXT[d.band]}">
+        <circle class="ring-bg" cx="60" cy="60" r="52"/>
+        <circle class="ring-fg" cx="60" cy="60" r="52" stroke-dasharray="${RING_C.toFixed(1)}" stroke-dashoffset="${RING_C.toFixed(1)}"/>
+        <text class="ring-num" x="60" y="66">${d.score}</text><text class="ring-band" x="60" y="86">${BAND_TEXT[d.band]}</text>
+      </svg>
+      <ul class="score-parts">${parts}</ul></div>
+    <p class="meta">${esc(d.connection === "cable" ? "Cable" : "Wi-Fi")} · ${esc(d.rounds)} ping rounds, ${esc(d.tests)} speed tests.` +
+    `${off.length ? ` Left out: ${esc(off.join(", "))}.` : ""}</p>`;
+  const from = ring ? ring.getAttribute("stroke-dashoffset") : RING_C.toFixed(1);
+  box.innerHTML = html;
+  const fg = box.querySelector(".ring-fg");
+  fg.setAttribute("stroke-dashoffset", from);
+  // The ring fills in from where it was (from empty the first time); CSS turns this off for reduced motion.
+  requestAnimationFrame(() => requestAnimationFrame(() =>
+    fg.setAttribute("stroke-dashoffset", (RING_C * (1 - d.score / 100)).toFixed(1))));
+  return [true];
+}
+function loadScore() { return chartGroup("score", "/api/health-score", ["score-body"], drawScore); }
+
+// ---- stats strip (Network, follows the range and connection) ----
+function drawStats(d, range, conn) {
+  document.getElementById("stats-hint").textContent = `(${RANGE_TEXT[range]}, ${CONN_TEXT[conn]})`;
+  const g = document.getElementById("stats-grid");
+  if (!d.rounds && !d.tests) { g.innerHTML = ""; return [false]; }
+  const longest = d.drops ? `longest drop ${fmtDur(d.longest_drop_s)} (${when(d.longest_drop_ts)})` : "no drops";
+  const wc = d.wifi_vs_cable.cable_minus_wifi;
+  const items = [
+    stat("Uptime", d.uptime_pct == null ? NA : `${esc(num(d.uptime_pct, 2))}<small>%</small>`, esc(longest),
+         `Share of ${d.rounds} ping rounds to ${d.city} that got a reply`),
+    stat("Download (median)", d.download_median == null ? NA : `${esc(num(d.download_median))}<small> Mbps</small>`,
+         d.upload_median == null ? "" : `upload ${esc(num(d.upload_median))} Mbps · ${esc(d.tests)} tests`),
+    stat(`Ping to ${d.city}`, d.ping_median == null ? NA : `${esc(num(d.ping_median))}<small> ms median</small>`,
+         d.ping_p95 == null ? "" : `95% of rounds under ${esc(num(d.ping_p95))} ms`),
+    stat("Jitter (median)", d.jitter_median == null ? NA : `${esc(num(d.jitter_median, 2))}<small> ms</small>`, "variation between replies"),
+    stat("Best hour", d.best_hour ? `${hh(d.best_hour.hour)}` : NA, d.best_hour ? `${esc(num(d.best_hour.ms))} ms average ping` : ""),
+    stat("Worst hour", d.worst_hour ? `${hh(d.worst_hour.hour)}` : NA, d.worst_hour ? `${esc(num(d.worst_hour.ms))} ms average ping` : ""),
+    stat("Cable vs Wi-Fi", wc && wc.download != null ? `${wc.download >= 0 ? "+" : "−"}${esc(num(Math.abs(wc.download)))}<small> Mbps</small>` : NA,
+         wc && wc.ping != null ? `cable download; ping ${wc.ping <= 0 ? "−" : "+"}${esc(num(Math.abs(wc.ping)))} ms` : "needs speed tests on both"),
+  ];
+  if (d.package.download) {
+    items.push(stat("Of package speed", d.package.download_pct == null ? NA : `${esc(num(d.package.download_pct, 0))}<small>%</small>`,
+                    `median download vs ${esc(num(d.package.download, 0))} Mbps`));
+  }
+  g.innerHTML = items.join("");
+  return [true];
+}
+function loadStats() {
+  const { range, conn } = state;
+  return chartGroup("stats", `/api/stats?range=${range}&connection=${conn}`, ["stats-grid"], (d) => drawStats(d, range, conn));
+}
+
+// ---- internet weather heatmap (Network) ----
+// Viridis (colour-blind safe), from "better" (yellow) to "worse" (dark purple), whatever the metric.
+const VIRIDIS = ["#fde725", "#b5de2b", "#6ece58", "#35b779", "#1f9e89", "#26828e", "#31688e", "#3e4989", "#482878", "#440154"];
+function viridis(t) {
+  const x = Math.max(0, Math.min(1, t)) * (VIRIDIS.length - 1), i = Math.floor(x), f = x - i;
+  if (i >= VIRIDIS.length - 1) return VIRIDIS[VIRIDIS.length - 1];
+  const a = VIRIDIS[i], b = VIRIDIS[i + 1], mix = (k) => Math.round(parseInt(a.slice(k, k + 2), 16) * (1 - f) + parseInt(b.slice(k, k + 2), 16) * f);
+  return `rgb(${mix(1)}, ${mix(3)}, ${mix(5)})`;
+}
+const WX_WORD = { download: "speed tests", ping: "ping rounds", drops: "ping rounds" };
+function wxText(d, day, h) {
+  const c = d.cells[day][h];
+  const slot = `${d.days[day]} ${hh(h)}–${hh(h + 1)}`;
+  if (!c) return `${slot}: no readings.`;
+  const v = d.metric === "drops" ? `${num(c.v, 1)}% of rounds dropped` : `${num(c.v, 1)} ${d.unit} average`;
+  return `${slot}: ${v}, from ${c.n} ${WX_WORD[d.metric]}.`;
+}
+function drawWeather(d) {
+  const box = document.getElementById("wx-grid");
+  if (d.min == null) { box.innerHTML = ""; return [false]; }
+  const span = d.max - d.min;
+  const t = (v) => (span ? (v - d.min) / span : (d.metric === "drops" ? (v > 0 ? 1 : 0) : 0.5));
+  const worse = (v) => (d.better === "higher" ? 1 - t(v) : t(v));
+  let cells = `<span></span>` + Array.from({ length: 24 }, (_, h) => `<span class="wx-h">${h % 3 ? "" : String(h).padStart(2, "0")}</span>`).join("");
+  d.cells.forEach((row, day) => {
+    cells += `<span class="wx-day">${d.days[day]}</span>` + row.map((c, h) => c
+      ? `<button type="button" class="wx-cell" data-d="${day}" data-h="${h}" style="background:${viridis(worse(c.v))}" title="${esc(wxText(d, day, h))}" aria-label="${esc(wxText(d, day, h))}"></button>`
+      : `<span class="wx-cell none" title="${esc(wxText(d, day, h))}"></span>`).join("");
+  });
+  const lo = d.better === "higher" ? d.max : d.min, hi = d.better === "higher" ? d.min : d.max;
+  const fmt = (v) => (d.metric === "drops" ? `${num(v, 1)}%` : `${num(v, 1)} ${d.unit}`);
+  box.innerHTML = `<p class="wx-summary">${esc(d.summary.text)}</p>
+    <div class="wx-table">${cells}</div>
+    <div class="wx-legend"><span>better ${esc(fmt(lo))}</span>
+      <span class="wx-scale" style="background:linear-gradient(90deg, ${VIRIDIS.join(", ")})"></span>
+      <span>worse ${esc(fmt(hi))}</span><span class="wx-empty"></span><span>no readings</span></div>`;
+  const detail = document.getElementById("wx-detail");
+  const show = (el) => { if (el && el.dataset.d) detail.textContent = wxText(d, +el.dataset.d, +el.dataset.h); };
+  box.querySelector(".wx-table").addEventListener("click", (e) => {
+    const el = e.target.closest(".wx-cell[data-d]");
+    if (!el) return;
+    box.querySelectorAll(".wx-cell.sel").forEach((x) => x.classList.remove("sel"));
+    el.classList.add("sel");
+    show(el);
+  });
+  box.querySelector(".wx-table").addEventListener("mouseover", (e) => show(e.target.closest(".wx-cell[data-d]")));
+  box.querySelector(".wx-table").addEventListener("focusin", (e) => show(e.target.closest(".wx-cell[data-d]")));
+  detail.textContent = "Tap or point at a square to see its numbers.";
+  return [true];
+}
+function loadWeather() {
+  const { wxRange, wxMetric, conn } = state;
+  return chartGroup("weather", `/api/weather?range=${wxRange}&metric=${wxMetric}&connection=${conn}`, ["wx-grid"], drawWeather);
+}
+
+// ---- records (Network) ----
+function drawRecords(d) {
+  const g = document.getElementById("rec-grid");
+  if (!d.since_ts && !d.fastest_download) { g.innerHTML = ""; return [false]; }
+  const f = d.fastest_download, l = d.lowest_ping, c = d.longest_clean, s = d.current_streak;
+  g.innerHTML = [
+    stat("Fastest download", f ? `${esc(num(f.mbps))}<small> Mbps</small>` : NA, f ? `${esc(when(f.ts))} · ${esc(CONN_NAME[f.connection] || "")}` : ""),
+    stat(`Lowest ping to ${d.city}`, l ? `${esc(num(l.ms))}<small> ms</small>` : NA, l ? `${esc(when(l.ts))} · ${esc(CONN_NAME[l.connection] || "")}` : ""),
+    stat("Longest run with no drops", c ? esc(fmtDur(c.seconds)) : NA, c ? `from ${esc(when(c.from_ts))}` : ""),
+    stat("Current streak", s ? esc(fmtDur(s.seconds)) : NA, s ? `no drops since ${esc(when(s.from_ts))}` : ""),
+  ].join("");
+  return [true];
+}
+function loadRecords() { return chartGroup("records", "/api/records", ["rec-grid"], drawRecords); }
+
 // ===================== tabs and refreshing =====================
 
 // "now" loaders are light (latest readings) and run every LIVE_MS; "charts" loaders are the
@@ -469,10 +630,11 @@ function chartGroup(name, url, ids, draw) {
 const LIVE_MS = 10000, CHART_MS = 60000;
 const plain = (name, fn, key = () => "") => () => runLatest(name, key(), fn);
 const LOADERS = {
-  overview: { now: [plain("overview", loadOverview)], charts: [] },
+  overview: { now: [plain("overview", loadOverview)], charts: [loadScore] },
   system: { now: [plain("system", loadSystem)], charts: [loadSystemCharts] },
   network: { now: [plain("latest", loadLatest)],
-             charts: [loadSpeed, loadPings, plain("table", loadTable), plain("restarts", loadRestarts)] },
+             charts: [loadSpeed, loadPings, loadStats, loadWeather, loadRecords, plain("table", loadTable),
+                      plain("restarts", loadRestarts)] },
   events: { now: [plain("events", loadEvents, () => state.evType)], charts: [] },
 };
 let lastCharts = 0;
@@ -526,7 +688,8 @@ document.getElementById("tabs").addEventListener("click", (e) => {
 window.addEventListener("popstate", () => showTab(tabFromPath()));
 
 // Range and connection buttons: the button changes at once; only the charts are fetched again.
-for (const [group, key] of [["range", "range"], ["conn", "conn"], ["sys-range", "sysRange"]]) {
+for (const [group, key] of [["range", "range"], ["conn", "conn"], ["sys-range", "sysRange"],
+                            ["wx-metric", "wxMetric"], ["wx-range", "wxRange"]]) {
   document.getElementById(group).addEventListener("click", (e) => {
     const b = e.target.closest("button");
     if (!b || state[key] === b.dataset.v) return;
@@ -535,7 +698,10 @@ for (const [group, key] of [["range", "range"], ["conn", "conn"], ["sys-range", 
       x.classList.toggle("on", x === b);
       x.setAttribute("aria-pressed", String(x === b));
     }
-    const loads = key === "sysRange" ? [loadSystemCharts()] : [loadSpeed(), loadPings()];
+    const loads = key === "sysRange" ? [loadSystemCharts()]
+      : key === "wxMetric" || key === "wxRange" ? [loadWeather()]
+      : key === "conn" ? [loadSpeed(), loadPings(), loadStats(), loadWeather()]
+      : [loadSpeed(), loadPings(), loadStats()];
     loads.forEach((p) => p.catch(noop)); // failures show on the chart itself
   });
 }
