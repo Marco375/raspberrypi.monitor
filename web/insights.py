@@ -362,3 +362,31 @@ def hottest_week(db, now):
                    "ORDER BY temp_c DESC LIMIT 1", (live_from,)).fetchone()
     best = max((x for x in (a, b) if x), key=lambda x: x[0], default=None)
     return {"temp_c": r1(best[0]), "ts": best[1]} if best else None
+
+
+# ---------------- events per day (Events tab strip, S04-03) ----------------
+
+def is_date(s):
+    try:
+        dt.date.fromisoformat(s)
+        return len(s) == 10
+    except (TypeError, ValueError):
+        return False
+
+
+def local_date(ts, tz):
+    """'YYYY-MM-DD' of a Unix time in the Pi's time zone."""
+    return dt.datetime.fromtimestamp(int(ts), ZoneInfo(tz)).date().isoformat()
+
+
+def events_per_day(events, tz, now, days=30):
+    """[{date, counts: {type: n}, total}] for the last `days` days, oldest first, today included."""
+    today = dt.datetime.fromtimestamp(int(now), ZoneInfo(tz)).date()
+    dates = [(today - dt.timedelta(days=days - 1 - i)).isoformat() for i in range(days)]
+    per = {d: {} for d in dates}
+    for e in events:
+        d = local_date(e["ts"], tz)
+        if d in per:
+            per[d][e["type"]] = per[d].get(e["type"], 0) + 1
+    return {"days": [{"date": d, "counts": per[d], "total": sum(per[d].values())} for d in dates],
+            "max": max((sum(c.values()) for c in per.values()), default=0)}

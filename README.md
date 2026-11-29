@@ -29,10 +29,23 @@ Four tabs, each at its own address so it can be bookmarked. All times are in Joh
 
 | Tab | Address | What it shows |
 |---|---|---|
-| Overview | `/` (also `/overview`) | A quick health check: temperature, processor, memory and storage right now; the last speed test; the latest Johannesburg ping; and the warnings below. |
-| System | `/system` | Right now: processor temperature, throttling and under-voltage (now and since start-up), input and core voltage, processor use, speed and load, memory and swap, fan, SD card space, uptime, last start-up, next weekly restart, model, OS, kernel and updates waiting. The monitor's own jobs, with when each last ran, the result and when it runs next. Charts of temperature, processor, memory and storage for 24 hours, 7 days, 30 days or 1 year. Anything the Pi can't report shows "not available". |
-| Network | `/network` | The original network page, unchanged: latest speed test, latest ping per city, download, upload and delay charts, the speed test table and the weekly restarts. |
-| Events | `/events` | One timeline, newest first, with a filter by type: start-ups; restarts (weekly and by hand, with how long each waited); skipped and failed speed tests with the reason; throttling or under-voltage when first seen; updates installed (from the Pi's package history); and failed jobs. |
+| Overview | `/` (also `/overview`) | A quick health check: the internet health score, Pi vitals, temperature, processor, memory and storage right now (each with a 24-hour sparkline), a mini ping map on the main connection (tap it to open the full map), the last speed test, the latest Johannesburg ping, and the warnings below. |
+| System | `/system` | Right now: processor temperature, throttling and under-voltage (now and since start-up), input and core voltage, processor use, speed and load, memory and swap, fan, SD card space, uptime, last start-up, next weekly restart, model, OS, kernel and updates waiting. The monitor's own jobs, with when each last ran, the result and when it runs next. Charts of temperature (with the zone above the warning limit shaded), processor, memory and storage (with a line at the warning limit) for 24 hours, 7 days, 30 days or 1 year, with start-ups and restarts as dashed lines. Anything the Pi can't report shows "not available". |
+| Network | `/network` | The world ping map at the top, the "At a glance" stats, latest speed test, latest ping per city, a card per city (or the combined delay chart), download and upload charts, internet weather, records, the speed test table and the weekly restarts. |
+| Events | `/events` | An events-per-day strip for the last 30 days (tap a day to show only that day), then one timeline, newest first, with a filter by type: start-ups; restarts (weekly and by hand, with how long each waited); skipped and failed speed tests with the reason; throttling or under-voltage when first seen; updates installed (from the Pi's package history); and failed jobs. |
+
+**Look and theme** (since 29 Nov 2026, decisions S04-03 and S04-04). Dark by default, with a light/dark switch in the header; each device remembers its choice (in the browser's storage), and the theme is applied before the page draws. Every chart shares one style: a soft horizontal grid, a gradient under single lines, min–max bands, a hover line with one tooltip for every series at that moment, and a short fade-in the first time it appears (none with reduced motion). Start-ups and restarts show as dashed lines on the System and speed charts, and failed or skipped speed tests as small triangles along the bottom of the speed charts; pointing at a marker says what it was. A package-speed line appears on the speed charts once `[network]` package speeds are set. Both themes pass WCAG AA contrast and use colour-blind-safe colours, always with words or numbers too. No outside libraries or services were added: Chart.js is still the Pi's own copy (S04-05).
+
+**Ping map** (decisions S04-01 and S04-02). A world map (Natural Earth projection, from Natural Earth's public-domain 1:110m data stored on the Pi in `web/static/world-110m.json`; nothing is loaded from outside the Pi) with great-circle lines from Home (Johannesburg, city level) to each city, the latest median ms next to each city, and a small dot that goes out and back along each line, slower for a longer ping. Johannesburg and Cape Town sit in a zoomed inset. Tap or click a city (or tab to it and press Enter) for its details: where it is, connection, latest median and when, usual, difference, loss, jitter and a 24-hour sparkline. It follows the Network connection switch; with "Both" it uses the main connection (the one the health score uses). Each city is coloured against its **usual** (the median of the last 24 hours on the same connection, as for the ping warning):
+
+| Colour | When |
+|---|---|
+| Green, "Good" | less than 10 ms above usual, nothing lost |
+| Amber, "Slower than usual" | 10 ms or more above usual, or 1 ping lost |
+| Red, "Poor" | `ping_rise_ms` (20) or more above usual, 2 or more lost, or no reply (dashed red line, no dot) |
+| Grey, "Unknown" | the latest reading is older than 3 ping intervals, or fewer than `ping_baseline_min_readings` readings for a usual |
+
+On the dev site, which runs no pings, "older than" is judged against the newest ping in its copy of the data, so the colours are real. The city cards on the Network tab use the same colours. The map data comes from `/api/map` (cached for 55 seconds). With reduced motion turned on, nothing on the map moves.
 
 **Overview warnings** (limits in `settings.toml` `[warnings]`):
 - **Hot:** the processor is above 75 °C.
@@ -90,9 +103,9 @@ All eight answer normal ping (checked 27 Nov 2026). Vultr's ping servers are use
 4. If the Pi is off at that time, it doesn't restart late: the timer has `Persistent=false`. As a second guard, a run started by the timer more than 10 minutes after the scheduled time is logged as skipped.
 5. Each restart is logged in the database (table `restarts`): when it was due, when it started, how long it waited and for what, whether it gave up waiting, when it restarted, and when the Pi was back up. The boot time is filled in when the web page starts. The log is shown on the web page under "Weekly restarts". The system log (`journalctl`) is cleared at each restart on this Pi, so the database is the lasting record.
 
-**Network tab** (the original web page):
+**Network tab** (started as the original web page):
 - At the top: the latest speed test, and the latest ping for each city.
-- Charts of download speed, upload speed and delay per city, for 24 hours, 7 days, 30 days or 1 year, and for both connections, Wi-Fi only or cable only. Cable lines are dashed on the delay chart.
+- The ping map, then charts of download and upload speed and a card per city (median ping for the chosen range on a log scale, with its min–max band; "One chart" shows the combined delay chart instead), for 24 hours, 7 days, 30 days or 1 year, and for both connections, Wi-Fi only or cable only. Cable lines are dashed.
 - A table of the last 50 speed tests, including skipped and failed ones, with the server, the reason and the busy check.
 - A table of the weekly restarts.
 - Chart.js comes from the Debian package `libjs-chart.js`, stored on the Pi, so the page works without internet.
@@ -104,6 +117,7 @@ Everything you might want to change is in the settings file: the cities and thei
 - **Change the schedules:** `[schedule]`. `ping_every_minutes` must divide 60, and `speedtest_every_hours` must divide 24. The weekly restart is `restart_day` (Mon to Sun), `restart_time` (24-hour HH:MM) and `restart_wait_minutes`. `timezone` is the Pi's time zone. `system_every_seconds` (5, 10, 15, 20, 30 or 60) is how often the system reading is taken and `system_second` how many seconds past the minute it starts, and `updates_time` is when updates are counted. `[archive]` `keep_full_days` is how long detailed readings are kept (at least 7) and `run_at` when in each hour the archive runs. Deploying rewrites the Pi's timers to match.
 - **Change the speed test server:** `[speedtest] server_id`. Run `speedtest -L` on the Pi to list nearby servers.
 - **Change the busy limits:** `[busy]`. `router_sample_seconds` (now 30) is how long the router is read.
+- **Move Home or a city on the map:** `[map]` `home_lat`, `home_lon` and `home_label` (optional; Johannesburg, "Home" if left out), and optional `lat` / `lon` in a `[[ping.targets]]` block. The eight current cities are in the map's own table; a new city with no `lat` / `lon` is left off the map with a note.
 - **Change the warning limits:** `[warnings]`: `temp_c`, `disk_pct`, `job_failed_hours`, and for the ping warning `ping_city`, `ping_rise_ms`, `ping_baseline_hours` and `ping_baseline_min_readings`.
 
 ## Running on the Pi
@@ -123,7 +137,7 @@ All of them start by themselves after a reboot. Logs since the last start-up: `j
 
 ## Code
 - `collector/`: everything that takes and stores readings. `pinger.py`: ping rounds. `speedtest.py`: speed tests. `busy.py` and `upnp.py`: the busy check. `interfaces.py`: Wi-Fi/cable detection. `restart.py`: the weekly restart. `system.py`: system readings, updates count and job status. `health.py`: the Overview warnings and the Events timeline. `archive.py`: hourly summaries and clean-up. `sync.py`: the hourly production-vs-main check and the version line. `db.py`: the database. `config.py`: loading the settings. `units.py`: the systemd units. Run as `python -m collector <job>`.
-- `web/`: the site. `app.py` (Flask, run as `python -m web`) and `static/` (one page; `app.js` shows the tab for the address). `static/sw.js` is the service worker that makes the site installable (served at `/sw.js`; app.py fills in a version made from the shell files, so it updates by itself). `static/icons/`: the chip icon, SVG sources plus generated PNG/ICO, served from the site root. `tools/make_icons.py` regenerates the PNG/ICO on the PC (setup steps at the top of the script).
+- `web/`: the site. `app.py` (Flask, run as `python -m web`) and `static/` (one page; `app.js` shows the tab for the address). `static/sw.js` is the service worker that makes the site installable (served at `/sw.js`; app.py fills in a version made from the shell files, so it updates by itself). `static/icons/`: the chip icon, SVG sources plus generated PNG/ICO, served from the site root. `tools/make_icons.py` regenerates the PNG/ICO on the PC (setup steps at the top of the script). `tools/make_map.py` remakes `static/world-110m.json` from Natural Earth (public domain) on the PC. `static/theme.js` applies the saved light/dark theme before the page draws. `web/geo.py`: the ping map's city table and colours (`/api/map`).
 - `config/settings.example.toml`: every setting, with notes. `deploy/deploy.sh`: the deploy script (runs on the Pi). `docs/workflow.md`: branches, releases and environments.
 - `tests/`: automated tests using sample data, not the real internet. On the Pi: `.venv/bin/python -m pytest`.
 
