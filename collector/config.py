@@ -63,6 +63,12 @@ def validate(s):
         _need(t.get("method", "icmp") in METHODS, f"{t['city']}: method must be one of {METHODS}")
         _need(t["city"] not in cities, f"city listed twice: {t['city']}")
         cities.add(t["city"])
+        # Optional map position (S04-01): both or neither, in degrees.
+        has = [t.get(k) is not None for k in ("lat", "lon")]
+        _need(all(has) or not any(has), f"{t['city']}: give both lat and lon, or neither")
+        if all(has):
+            _need(_is_num(t["lat"]) and -90 <= t["lat"] <= 90, f"{t['city']}: lat must be -90 to 90")
+            _need(_is_num(t["lon"]) and -180 <= t["lon"] <= 180, f"{t['city']}: lon must be -180 to 180")
     _need(s["busy"]["method"] in ("auto", "router", "ping"), "busy.method must be auto, router or ping")
     _need(s["busy"]["ping_city"] in cities, "busy.ping_city must be one of the ping targets' cities")
     _need(int(s["speedtest"]["server_id"]) > 0, "speedtest.server_id must be a number")
@@ -74,9 +80,21 @@ def validate(s):
           "archive.keep_full_days must be a whole number of days, at least 7")
     _need(re.fullmatch(r"[0-5]\d:[0-5]\d", str(a.get("run_at", ""))), "archive.run_at must be MM:SS")
     _need(environment(s) in ("production", "dev"), "web.environment must be production or dev")
+    m = s.get("map", {})
+    _need(isinstance(m, dict), "settings: [map] must be a section")
+    has = [m.get(k) is not None for k in ("home_lat", "home_lon")]
+    _need(all(has) or not any(has), "map: give both home_lat and home_lon, or neither")
+    if all(has):
+        _need(_is_num(m["home_lat"]) and -90 <= m["home_lat"] <= 90, "map.home_lat must be -90 to 90")
+        _need(_is_num(m["home_lon"]) and -180 <= m["home_lon"] <= 180, "map.home_lon must be -180 to 180")
+    _need(m.get("home_label") is None or isinstance(m["home_label"], str), "map.home_label must be text")
     for k in ("package_download_mbps", "package_upload_mbps"):
         v = s.get("network", {}).get(k)
         _need(v in (None, "") or (isinstance(v, (int, float)) and v > 0), f"network.{k} must be a number above 0, or empty")
+
+
+def _is_num(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
 
 
 def environment(s):

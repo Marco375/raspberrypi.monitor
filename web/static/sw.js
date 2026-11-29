@@ -20,6 +20,8 @@ const SHELL = [
   "/",
   "/static/style.css",
   "/static/app.js",
+  "/static/theme.js",
+  "/static/world-110m.json",
   "/vendor/chart.js",
   "/manifest.webmanifest",
   "/favicon.ico?v=2",
