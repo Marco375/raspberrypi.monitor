@@ -1176,7 +1176,8 @@ function mapDetail(c, d) {
   const l = c.latest, st = STATUS_CLASS[c.status] || "unknown";
   const why = c.reason === "stale" ? (l ? `Last seen ${ago(l.ts, d.now)}.` : "No reading in the last day.")
     : c.reason === "no_usual" ? `Not enough readings yet for a usual (${c.usual_readings} of ${d.rules.min_readings}).`
-    : c.reason === "no_reply" ? "No reply in the latest round." : "";
+    : c.reason === "no_reply" ? "No reply in the latest round."
+    : c.lookup_failed_ts ? `The round at ${whenSec(c.lookup_failed_ts)} wasn't measured (only the name lookup failed while other cities answered), so the round before it is shown.` : "";
   const facts = [
     ["Connection", `${CONN_NAME[c.connection] || c.connection}${d.chosen === "main" ? " (main connection)" : ""}`],
     ["Latest median", l ? `${l.ms != null ? `${num(l.ms)} ms` : "no reply"}` : "–"],

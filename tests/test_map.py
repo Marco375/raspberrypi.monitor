@@ -63,6 +63,21 @@ def test_status_against_usual(settings, database, ms, received, ok, status, reas
     assert c["latest"]["lost"] == 5 - received
 
 
+def test_failed_name_lookup_is_not_measured(settings, database):
+    usual(database)
+    ping(database, NOW - 90, ms=11.0)
+    ping(database, NOW - 30, city="London", ms=170.0)                # London answered in the same round
+    dbmod.insert(database, "pings", {"ts": NOW - 30, "city": "Johannesburg", "host": "h", "connection": "cable",
+                                     "status": "failed", "error": "could not look up h: [Errno -3] Temporary failure"})
+    c = city(geo.map_data(database, settings, NOW), "Johannesburg")
+    assert (c["status"], c["latest"]["ts"], c["latest"]["ms"], c["lookup_failed_ts"]) == ("good", NOW - 90, 11.0, NOW - 30)
+    # When nothing at all answered in that round, it's a real failure.
+    database.execute("DELETE FROM pings WHERE city='London'")
+    database.commit()
+    c = city(geo.map_data(database, settings, NOW), "Johannesburg")
+    assert (c["status"], c["reason"], c["lookup_failed_ts"]) == ("poor", "no_reply", None)
+
+
 def test_grey_when_old_or_no_usual(settings, database):
     usual(database, end=NOW - 4 * 60)                       # newest round 4 min ago (> 3 intervals)
     usual(database, city="London", ms=170.0, n=5)           # only 5 readings: no usual yet

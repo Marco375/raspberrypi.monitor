@@ -45,7 +45,7 @@ Four tabs, each at its own address so it can be bookmarked. All times are in Joh
 | Red, "Poor" | `ping_rise_ms` (20) or more above usual, 2 or more lost, or no reply (dashed red line, no dot) |
 | Grey, "Unknown" | the latest reading is older than 3 ping intervals, or fewer than `ping_baseline_min_readings` readings for a usual |
 
-On the dev site, which runs no pings, "older than" is judged against the newest ping in its copy of the data, so the colours are real. The city cards on the Network tab use the same colours. The map data comes from `/api/map` (cached for 55 seconds). With reduced motion turned on, nothing on the map moves.
+A round where only the target's name lookup failed while other cities answered counts as "not measured" (as for the drops), so the round before it is used. On the dev site, which runs no pings, "older than" is judged against the newest ping in its copy of the data, so the colours are real. The city cards on the Network tab use the same colours. The map data comes from `/api/map` (cached for 55 seconds). With reduced motion turned on, nothing on the map moves.
 
 **Overview warnings** (limits in `settings.toml` `[warnings]`):
 - **Hot:** the processor is above 75 °C.
