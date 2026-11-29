@@ -2,8 +2,6 @@
 
 A copy of the rules in the project's `CLAUDE.md` (decisions S03-13 to S03-18.1).
 
-These rules start applying once the repo setup is done (the pi-monitor folder is a git checkout of the GitHub repo with a dev branch, and the dev site is running). Until then, work as before.
-
 ## Environments
 - Production: the live site at pi.marcoserfontein.co.za, run from pi-monitor/production on the Pi. It always runs exactly the latest commit on main.
 - Dev: run from pi-monitor/dev on the Pi, on the dev branch, reachable only on my home network. Never add it to the subdomain, the router or anything public; it refuses requests from outside the home network. It uses its own copy of the production database (refreshed on every dev deploy), runs no speed tests or pings, has controls that act on the Pi switched off, and shows a clear DEV banner.
