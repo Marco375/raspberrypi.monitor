@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -10,6 +10,8 @@
 <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=2">
 <link rel="manifest" href="/manifest.webmanifest">
 <meta name="theme-color" content="#0f172a">
+<!-- Sets the saved light/dark theme before anything is drawn (S04-04). -->
+<script src="/static/theme.js"></script>
 <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
@@ -17,6 +19,11 @@
 <div class="env-banner dev" id="dev-banner" hidden>DEV site: test copy of the data, home network only. Not the live site.</div>
 <header>
   <h1>Raspberry Pi Monitor</h1>
+  <button type="button" class="theme-toggle" id="theme-toggle" aria-pressed="false">
+    <svg class="ico-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/></svg>
+    <svg class="ico-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.2 14.6A8.4 8.4 0 0 1 9.4 3.8a8.4 8.4 0 1 0 10.8 10.8z"/></svg>
+    <span class="sr-only" id="theme-label">Switch to light theme</span>
+  </button>
   <!-- One link per tab. More tabs (e.g. Gaming, or controls later) slot in here. -->
   <nav id="tabs" aria-label="Sections">
     <a href="/" data-tab="overview">Overview</a>
@@ -31,16 +38,33 @@
   <div class="env-banner warn" id="sync-banner" role="alert" hidden></div>
   <!-- ===== Overview ===== -->
   <section class="tab" id="tab-overview" hidden>
+    <div class="two">
+      <div class="card">
+        <h2>Internet health <span class="hint">(last 24 hours)</span></h2>
+        <div class="stateful sk-block" data-sk="score"><div id="score-body"></div></div>
+      </div>
+      <div class="card">
+        <h2>Pi vitals</h2>
+        <div class="big">
+          <div><span class="lbl">Since last restart</span><span id="ov-up" data-sk="overview">–</span><small id="ov-up-sub"></small></div>
+          <div><span class="lbl">Hottest this week</span><span id="ov-hot" data-sk="overview">–</span><small id="ov-hot-sub"></small></div>
+        </div>
+      </div>
+    </div>
     <div class="card" id="ov-warn-card">
       <h2>Warnings</h2>
       <ul class="warnings sk-block-sm" id="ov-warnings" data-sk="overview"><li class="muted">Loading…</li></ul>
     </div>
     <div class="tiles">
-      <div class="card tile"><span class="lbl">Temperature</span><span class="val" id="ov-temp" data-sk="overview">–</span><span class="sub" id="ov-temp-sub"></span></div>
-      <div class="card tile"><span class="lbl">Processor</span><span class="val" id="ov-cpu" data-sk="overview">–</span><span class="sub" id="ov-cpu-sub"></span></div>
-      <div class="card tile"><span class="lbl">Memory</span><span class="val" id="ov-mem" data-sk="overview">–</span><span class="sub" id="ov-mem-sub"></span></div>
-      <div class="card tile"><span class="lbl">Storage</span><span class="val" id="ov-disk" data-sk="overview">–</span><span class="sub" id="ov-disk-sub"></span></div>
+      <div class="card tile"><span class="lbl">Temperature</span><span class="val" id="ov-temp" data-sk="overview">–</span><span class="sub" id="ov-temp-sub"></span><div class="tile-spark" id="ov-temp-spark" aria-hidden="true"></div></div>
+      <div class="card tile"><span class="lbl">Processor</span><span class="val" id="ov-cpu" data-sk="overview">–</span><span class="sub" id="ov-cpu-sub"></span><div class="tile-spark" id="ov-cpu-spark" aria-hidden="true"></div></div>
+      <div class="card tile"><span class="lbl">Memory</span><span class="val" id="ov-mem" data-sk="overview">–</span><span class="sub" id="ov-mem-sub"></span><div class="tile-spark" id="ov-mem-spark" aria-hidden="true"></div></div>
+      <div class="card tile"><span class="lbl">Storage</span><span class="val" id="ov-disk" data-sk="overview">–</span><span class="sub" id="ov-disk-sub"></span><div class="tile-spark" id="ov-disk-spark" aria-hidden="true"></div></div>
     </div>
+    <a class="card map-card mini-link" href="/network#ping-map" id="ov-map-link" aria-describedby="ov-map-hint">
+      <h2>Ping map <span class="hint" id="ov-map-hint">(main connection · tap to open on the Network tab)</span></h2>
+      <div class="stateful sk-block" data-sk="ovmap"><div class="map mini" id="map-ov"></div></div>
+    </a>
     <div class="two">
       <div class="card">
         <h2>Last speed test</h2>
@@ -76,10 +100,10 @@
         <button type="button" data-v="24h" class="on" aria-pressed="true">24 hours</button><button type="button" data-v="7d" aria-pressed="false">7 days</button><button type="button" data-v="30d" aria-pressed="false">30 days</button><button type="button" data-v="1y" aria-pressed="false">1 year</button>
       </div>
     </div>
-    <section class="card"><h2>Temperature</h2><div class="chart" data-sk="syschart"><canvas id="c-temp"></canvas></div></section>
-    <section class="card"><h2>Processor use</h2><div class="chart" data-sk="syschart"><canvas id="c-cpu"></canvas></div></section>
-    <section class="card"><h2>Memory use</h2><div class="chart" data-sk="syschart"><canvas id="c-mem"></canvas></div></section>
-    <section class="card"><h2>Storage used</h2><div class="chart" data-sk="syschart"><canvas id="c-disk"></canvas></div></section>
+    <section class="card"><h2>Temperature</h2><div class="chart" data-sk="syschart"><canvas id="c-temp"></canvas></div><p class="chart-key" id="key-temp"></p></section>
+    <section class="card"><h2>Processor use</h2><div class="chart" data-sk="syschart"><canvas id="c-cpu"></canvas></div><p class="chart-key" id="key-cpu"></p></section>
+    <section class="card"><h2>Memory use</h2><div class="chart" data-sk="syschart"><canvas id="c-mem"></canvas></div><p class="chart-key" id="key-mem"></p></section>
+    <section class="card"><h2>Storage used</h2><div class="chart" data-sk="syschart"><canvas id="c-disk"></canvas></div><p class="chart-key" id="key-disk"></p></section>
   </section>
 
   <!-- ===== Network (the original network monitor page) ===== -->
@@ -92,6 +116,17 @@
         <button type="button" data-v="all" class="on" aria-pressed="true">Both</button><button type="button" data-v="wifi" aria-pressed="false">Wi-Fi</button><button type="button" data-v="cable" aria-pressed="false">Cable</button>
       </div>
     </div>
+    <section class="card map-card" id="ping-map">
+      <h2>Ping map <span class="hint" id="map-hint"></span></h2>
+      <div class="stateful sk-block" data-sk="map"><div class="map" id="map-net"></div></div>
+      <div class="map-legend" id="map-legend"></div>
+      <div class="map-detail" id="map-detail" aria-live="polite"><p class="muted">Tap or click a city to see its details.</p></div>
+      <p class="meta" id="map-note"></p>
+    </section>
+    <section class="card">
+      <h2>At a glance <span class="hint" id="stats-hint"></span></h2>
+      <div class="stateful sk-block" data-sk="stats"><div class="stats" id="stats-grid"></div></div>
+    </section>
     <div class="two">
       <div class="card" id="speed-now">
         <h2>Latest speed test</h2>
@@ -109,11 +144,34 @@
         </div>
       </div>
     </div>
-    <section class="card"><h2>Download speed</h2><div class="chart" data-sk="speed"><canvas id="c-dl"></canvas></div></section>
-    <section class="card"><h2>Upload speed</h2><div class="chart" data-sk="speed"><canvas id="c-ul"></canvas></div></section>
     <section class="card">
-      <h2>Delay per city <span class="hint">(median ping; log scale; cable shown dashed)</span></h2>
-      <div class="chart tall" data-sk="pings"><canvas id="c-ping"></canvas></div>
+      <div class="card-head">
+        <h2>Delay per city <span class="hint" id="ping-hint">(median ping, log scale; Wi-Fi solid, cable dashed; the status colour marks the connection it is for)</span></h2>
+        <div class="seg" id="ping-view" role="group" aria-label="How to show the delay">
+          <button type="button" data-v="cards" class="on" aria-pressed="true">Cards</button><button type="button" data-v="chart" aria-pressed="false">One chart</button>
+        </div>
+      </div>
+      <div class="stateful" data-sk="pings" id="ping-cards-box"><div class="pcards" id="ping-cards"></div></div>
+      <div class="chart tall" data-sk="pings" id="ping-chart-box" hidden><canvas id="c-ping"></canvas></div>
+    </section>
+    <section class="card"><h2>Download speed</h2><div class="chart" data-sk="speed"><canvas id="c-dl"></canvas></div><p class="chart-key" id="key-dl"></p></section>
+    <section class="card"><h2>Upload speed</h2><div class="chart" data-sk="speed"><canvas id="c-ul"></canvas></div><p class="chart-key" id="key-ul"></p></section>
+    <section class="card">
+      <h2>Internet weather <span class="hint">(average for each hour of the week, Johannesburg time)</span></h2>
+      <div class="controls wx-controls">
+        <div class="seg" id="wx-metric" role="group" aria-label="What to show">
+          <button type="button" data-v="download" class="on" aria-pressed="true">Download</button><button type="button" data-v="ping" aria-pressed="false">Ping</button><button type="button" data-v="drops" aria-pressed="false">Drops</button>
+        </div>
+        <div class="seg" id="wx-range" role="group" aria-label="Period">
+          <button type="button" data-v="7d" aria-pressed="false">7 days</button><button type="button" data-v="30d" class="on" aria-pressed="true">30 days</button><button type="button" data-v="1y" aria-pressed="false">1 year</button>
+        </div>
+      </div>
+      <div class="stateful sk-block" data-sk="weather"><div id="wx-grid"></div></div>
+      <p class="meta" id="wx-detail" aria-live="polite">Tap or point at a square to see its numbers.</p>
+    </section>
+    <section class="card">
+      <h2>Records</h2>
+      <div class="stateful sk-block-sm" data-sk="records"><div class="stats" id="rec-grid"></div></div>
     </section>
     <section class="card">
       <h2>Recent speed tests</h2>
@@ -133,9 +191,14 @@
 
   <!-- ===== Events ===== -->
   <section class="tab" id="tab-events" hidden>
+    <section class="card">
+      <h2>Events per day <span class="hint">(last 30 days · tap a day to show only that day)</span></h2>
+      <div class="stateful sk-block-sm" data-sk="evstrip"><div class="ev-strip" id="ev-strip"></div></div>
+    </section>
     <div class="card bar">
       <label for="ev-type">Show</label>
       <select id="ev-type"><option value="all">All events</option></select>
+      <span class="day-chip" id="ev-day-chip" hidden></span>
     </div>
     <div class="card stateful" id="ev-box">
       <ol class="timeline sk-block" id="ev-list" data-sk="events"><li class="muted">Loading…</li></ol>

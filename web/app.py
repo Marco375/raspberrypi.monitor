@@ -13,6 +13,8 @@ from flask import Flask, Response, abort, jsonify, request, send_file, send_from
 
 from collector import archive, config, db as dbmod, health, sync, system
 
+from . import geo, insights
+
 # range: (span, chart bucket). 24 hours is drawn from the detailed readings; the longer ranges
 # from the hourly summaries (plus detail for the hour not summarised yet). The buckets keep every
 # chart line at or under about 500 points (24h: 288, 7d: 168, 30d: 240, 1y: 365), however many
@@ -22,6 +24,12 @@ RANGES = {"24h": (24 * 3600, 300), "7d": (7 * 86400, 3600), "30d": (30 * 86400, 
 # Chart data for the longer ranges is kept in memory this long and shared by every visitor. Those
 # charts only gain a point an hour (or every 3 hours, or a day), so a few minutes old is fine.
 LONG_RANGE_CACHE_SECONDS = 180
+# Records look at every stored ping round, so they're worked out at most every 15 minutes.
+RECORDS_CACHE_SECONDS = 900
+# The ping map gets a new round every minute, so its answer is kept for just under that.
+MAP_CACHE_SECONDS = 55
+# The Events tab's per-day strip covers this many days.
+EVENT_STRIP_DAYS = 30
 
 
 def rounded(rows, places=2):
@@ -49,6 +57,8 @@ class TTLCache:
         with self._lock:
             self._items[key] = (self.clock(), value)
         return value, False
+
+
 STATIC = Path(__file__).resolve().parent / "static"
 
 
@@ -82,7 +92,7 @@ def shell_version(chartjs_path):
     It goes into the service worker's cache name, so any change to those files makes browsers pick up
     a new worker and drop the old cache, without anyone having to bump a number by hand."""
     h = hashlib.sha256(json.dumps(MANIFEST, sort_keys=True).encode())
-    files = [STATIC / n for n in ("index.html", "style.css", "app.js", "sw.js")]
+    files = [STATIC / n for n in ("index.html", "style.css", "app.js", "theme.js", "world-110m.json", "sw.js")]
     files += [ICON_DIR / n for n in ROOT_ICONS] + [Path(chartjs_path)]
     for f in files:
         with contextlib.suppress(OSError):
@@ -99,6 +109,8 @@ def create_app(settings, db_path=None, now=time.time, jobs_fn=None, apt_fn=None,
     nets = settings["web"].get("local_only_networks") or (PRIVATE_NETWORKS if env == "dev" else [])
     local_only = [ipaddress.ip_network(n) for n in nets]
     cache = TTLCache(LONG_RANGE_CACHE_SECONDS, clock)
+    records_cache = TTLCache(RECORDS_CACHE_SECONDS, clock)
+    map_cache = TTLCache(MAP_CACHE_SECONDS, clock)
     tz = settings["schedule"]["timezone"]
     jobs_fn = jobs_fn or (lambda: system.job_status(tz))
     apt_fn = apt_fn or health.read_apt_history
@@ -217,7 +229,9 @@ def create_app(settings, db_path=None, now=time.time, jobs_fn=None, apt_fn=None,
 
         def make():
             with db() as d:
-                return {"points": dbmod.speed_points(d, int(now()) - span, conn)}
+                points = dbmod.speed_points(d, int(now()) - span, conn)
+            pkg_dl, pkg_ul = config.package_speed(settings)
+            return {"points": points, "package": {"download": pkg_dl, "upload": pkg_ul}}
         return chart_json("speed", make)
 
     @app.get("/api/pings")
@@ -230,6 +244,77 @@ def create_app(settings, db_path=None, now=time.time, jobs_fn=None, apt_fn=None,
                 rows = (dbmod.ping_buckets if detail else archive.ping_series)(d, int(now()) - span, bucket, conn)
             return {"bucket_seconds": bucket, "cities": cities, "rows": rounded(rows)}
         return chart_json("pings", make)
+
+    def cached_json(key, make, store=None):
+        body, hit = (store or cache).get(key, make)
+        resp = jsonify(body)
+        resp.headers["X-Cache"] = "hit" if hit else "miss"
+        return resp
+
+    # ---- internet weather, stats, records and health score (web/insights.py) ----
+
+    @app.get("/api/weather")
+    def weather():
+        span, _, _ = arg_range()
+        conn = arg_conn()
+        metric = request.args.get("metric", "download")
+        if metric not in insights.METRICS:
+            abort(400, "metric must be download, ping or drops")
+
+        def make():
+            with db() as d:
+                return insights.weather(d, settings, int(now()) - span, metric, conn)
+        return cached_json(("weather", request.args.get("range", "24h"), conn, metric), make)
+
+    @app.get("/api/stats")
+    def stats():
+        span, _, _ = arg_range()
+        conn = arg_conn()
+
+        def make():
+            with db() as d:
+                return insights.stats(d, settings, int(now()) - span, conn)
+        return cached_json(("stats", request.args.get("range", "24h"), conn), make)
+
+    @app.get("/api/records")
+    def records():
+        def make():
+            with db() as d:
+                return insights.records(d, settings, now())
+        return cached_json(("records",), make, records_cache)
+
+    @app.get("/api/health-score")
+    def health_score():
+        def make():
+            with db() as d:
+                return insights.health_score(d, settings, now())
+        return cached_json(("health-score",), make)
+
+    # ---- ping map and city cards (web/geo.py; S04-01, S04-02) ----
+
+    @app.get("/api/map")
+    def ping_map():
+        conn = arg_conn()
+
+        def make():
+            with db() as d:
+                return geo.map_data(d, settings, now(), conn)
+        return cached_json(("map", conn), make, map_cache)
+
+    # ---- chart markers: start-ups, restarts, failed and skipped speed tests (S04-03) ----
+
+    @app.get("/api/markers")
+    def markers():
+        span, _, _ = arg_range()
+
+        def make():
+            since = int(now()) - span
+            with db() as d:
+                ev = health.build_events(d, "", tz, types={"startup", "restart", "speedtest"}, limit=None)
+            keep = [{k: e[k] for k in ("ts", "type", "title", "detail")} for e in ev if e["ts"] >= since]
+            keep.sort(key=lambda e: e["ts"])
+            return {"markers": keep}
+        return chart_json("markers", make)
 
     @app.get("/api/speedtests")
     def speedtests():
@@ -252,7 +337,9 @@ def create_app(settings, db_path=None, now=time.time, jobs_fn=None, apt_fn=None,
             warns, _, last, pings = health.gather_warnings(settings, d, t)
             sysrow = system_now(d, jobs)
             _, last_ok = dbmod.latest_speedtests(d)
+            hottest = insights.hottest_week(d, t)
         return jsonify(now=t, timezone=tz, system=sysrow, warnings=warns, speedtest=last, speedtest_ok=last_ok,
+                       hottest_week=hottest,
                        pings=pings, ping_city=settings["warnings"]["ping_city"], next_restart=next_restart(jobs),
                        limits=settings["warnings"])
 
@@ -273,7 +360,9 @@ def create_app(settings, db_path=None, now=time.time, jobs_fn=None, apt_fn=None,
         def make():
             with db() as d:
                 rows = (dbmod.system_buckets if detail else archive.system_series)(d, int(now()) - span, bucket)
-            return {"bucket_seconds": bucket, "rows": rounded(rows)}
+            w = settings["warnings"]
+            return {"bucket_seconds": bucket, "rows": rounded(rows),
+                    "limits": {"temp_c": w["temp_c"], "disk_pct": w["disk_pct"]}}
         return chart_json("system", make)
 
     @app.get("/api/version")
@@ -291,9 +380,24 @@ def create_app(settings, db_path=None, now=time.time, jobs_fn=None, apt_fn=None,
         kind = request.args.get("type") or "all"
         if kind != "all" and kind not in health.EVENT_TYPES:
             abort(400, "unknown event type")
+        day = request.args.get("day") or None
+        if day is not None and not insights.is_date(day):
+            abort(400, "day must be YYYY-MM-DD")
         with db() as d:
-            ev = health.build_events(d, apt_fn(), tz, types=None if kind == "all" else {kind})
-        return jsonify(types=health.EVENT_TYPES, events=ev)
+            ev = health.build_events(d, apt_fn(), tz, types=None if kind == "all" else {kind},
+                                     limit=None if day else 200)
+        if day:
+            ev = [e for e in ev if insights.local_date(e["ts"], tz) == day][:200]
+        return jsonify(types=health.EVENT_TYPES, events=ev, day=day)
+
+    @app.get("/api/events/daily")
+    def events_daily():
+        """Events per day for the last EVENT_STRIP_DAYS days (the Pi's time zone), per type."""
+        def make():
+            with db() as d:
+                ev = health.build_events(d, apt_fn(), tz, limit=None)
+            return {**insights.events_per_day(ev, tz, now(), EVENT_STRIP_DAYS), "types": health.EVENT_TYPES}
+        return cached_json(("events-daily",), make)
 
     return app
 

@@ -52,6 +52,13 @@ wait_for_speedtest_minutes = 3
 # One block per city. method: "icmp" (normal ping), "tcp443" (time a TCP
 # connection to port 443) or "auto" (ping first, TCP if ping gets no reply).
 # All targets were checked on 27 Nov 2026 and answer normal ping.
+#
+# Optional, for the ping map (S04-01): lat and lon (degrees, city level; give both or neither).
+# The eight cities below are already in the map's own table (Virginia is shown at Ashburn and
+# California at San Jose), so they need none. Set them to move a city or to add a new one, e.g.
+#   lat = 1.35
+#   lon = 103.82
+# A target with no position (not in the table and no lat / lon) is left off the map, with a note.
 
 [[ping.targets]]
 city = "Johannesburg"
@@ -175,6 +182,13 @@ port = 8080
 local_only_networks = []
 # Chart.js from the Debian package libjs-chart.js, stored on the Pi.
 chartjs_path = "/usr/share/javascript/chart.js/chart.min.js"
+
+[map]
+# Optional (S04-01). Where "Home" is drawn on the ping map, city level only (the site is public).
+# Leave these out to use Johannesburg (-26.20, 28.05) labelled "Home". Give both lat and lon, or neither.
+# home_lat = -26.20
+# home_lon = 28.05
+# home_label = "Home"
 
 [storage]
 # Relative to the code folder, or absolute. On the Pi the real settings use ~/dev/pi-monitor/data,
