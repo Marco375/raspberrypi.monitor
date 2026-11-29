@@ -1,0 +1,190 @@
+# Pi monitor settings (EXAMPLE)
+#
+# This file is only an example for the public repo. The real settings live on the Pi, outside the
+# code: ~/dev/pi-monitor/config/settings.toml (production) and settings-dev.toml (dev). The systemd
+# units point the app at them with the PIMON_SETTINGS environment variable.
+#
+# Cities, targets, schedules, the speed test server, the busy-check limits and the warning limits
+# are all here. After changing the real file on the Pi, deploy again so the timers are rewritten
+# from the [schedule] section.
+
+[schedule]
+# Must divide 60 evenly: 1, 2, 3, 4, 5, 6, 10, 12, 15, 20 or 30.
+ping_every_minutes = 1
+# Must divide 24 evenly: 1, 2, 3, 4, 6, 8, 12 or 24. Speed tests start at
+# midnight and then every N hours.
+speedtest_every_hours = 4
+# Minutes past the hour the speed test starts, so it doesn't start at the same
+# moment as a ping round.
+speedtest_minute = 2
+# The Pi's clock is set to this time zone; the timers and the web page use it.
+timezone = "Africa/Johannesburg"
+# Weekly restart: day (Mon, Tue, Wed, Thu, Fri, Sat or Sun) and time (24-hour
+# HH:MM). Before restarting it waits for any running ping round or speed test
+# (busy-check retries included) to finish, for up to restart_wait_minutes. If
+# the Pi is off at that time, it doesn't restart late.
+restart_day = "Mon"
+restart_time = "01:00"
+restart_wait_minutes = 20
+# System readings (temperature, processor, memory, storage...) every
+# system_every_seconds (5, 10, 15, 20, 30 or 60), starting system_second seconds
+# past the minute (less than system_every_seconds). 10 and 5 give :05, :15, :25...,
+# so they never start at the same moment as a ping round (on the minute).
+system_every_seconds = 10
+system_second = 5
+# Waiting updates are counted once a day at this time (24-hour HH:MM), from the
+# package lists the Pi already has (its own apt-daily timer refreshes them).
+# Nothing is installed or refreshed.
+updates_time = "03:30"
+
+[ping]
+# Pings per target per round. The median, lowest, highest, jitter and packet
+# loss are stored for each round.
+count = 5
+gap_seconds = 0.5
+timeout_seconds = 2
+# Used for targets whose method is "tcp443" (or "auto" when ping gets no reply).
+tcp_port = 443
+# If a speed test is running when a ping round is due, wait up to this long
+# for it to finish, so the pings don't measure the speed test's own traffic.
+wait_for_speedtest_minutes = 3
+
+# One block per city. method: "icmp" (normal ping), "tcp443" (time a TCP
+# connection to port 443) or "auto" (ping first, TCP if ping gets no reply).
+# All targets were checked on 27 Nov 2026 and answer normal ping.
+
+[[ping.targets]]
+city = "Johannesburg"
+host = "jnb-za-ping.vultr.com"
+method = "icmp"
+where = "Vultr's Johannesburg data centre (Vultr's public ping server)"
+
+[[ping.targets]]
+city = "Cape Town"
+host = "dynamodb.af-south-1.amazonaws.com"
+method = "icmp"
+where = "Amazon Web Services, Africa (Cape Town) region, af-south-1. Vultr has no Cape Town data centre."
+
+[[ping.targets]]
+city = "London"
+host = "lon-gb-ping.vultr.com"
+method = "icmp"
+where = "Vultr's London data centre"
+
+[[ping.targets]]
+city = "Frankfurt"
+host = "fra-de-ping.vultr.com"
+method = "icmp"
+where = "Vultr's Frankfurt data centre"
+
+[[ping.targets]]
+city = "Amsterdam"
+host = "ams-nl-ping.vultr.com"
+method = "icmp"
+where = "Vultr's Amsterdam data centre"
+
+[[ping.targets]]
+city = "Virginia"
+host = "dynamodb.us-east-1.amazonaws.com"
+method = "icmp"
+where = "Amazon Web Services, US East (N. Virginia) region, us-east-1. Vultr has no Virginia data centre."
+
+[[ping.targets]]
+city = "California"
+host = "sjo-ca-us-ping.vultr.com"
+method = "icmp"
+where = "Vultr's Silicon Valley data centre"
+
+[[ping.targets]]
+city = "Toronto"
+host = "tor-ca-ping.vultr.com"
+method = "icmp"
+where = "Vultr's Toronto data centre"
+
+[speedtest]
+# Ookla server ID. 12286 = Afrihost, Johannesburg (spdtest-teraco.afrihost.com).
+# The speed tests report the provider as Afrihost Fibre. 21439 (rain,
+# Johannesburg) was checked on 27 Nov 2026 and works; switching is still to be
+# decided (S01-41). Each test stores the server it used, so switching keeps the
+# earlier results. To see other nearby servers: speedtest -L
+server_id = 12286
+server_note = "Afrihost, Johannesburg"
+binary = "/usr/bin/speedtest"
+timeout_seconds = 180
+# With Wi-Fi and cable both connected, the tests run one after the other with
+# this pause between them.
+pause_between_seconds = 30
+
+[busy]
+# "auto": use the router's traffic figures, or Johannesburg pings if the
+# router can't be read. "router" or "ping" forces one method.
+method = "auto"
+# Router's UPnP description address. Leave blank to find it automatically.
+router_url = ""
+# Busy when more than this is in use (download and upload together).
+router_limit_mbps = 10
+router_sample_seconds = 30
+# Ping method: ping this city ping_count times. Busy if the median is
+# ping_rise_ms or more above the usual (the median of the last
+# ping_baseline_hours on the same connection), or if any ping is lost.
+ping_city = "Johannesburg"
+ping_count = 10
+ping_rise_ms = 20
+ping_baseline_hours = 24
+# Fewer readings than this in the last day means there's no "usual" yet, so
+# only packet loss is checked.
+ping_baseline_min_readings = 12
+# If busy, check again this often, and give up (record "skipped – network
+# busy") once this much time has passed.
+retry_every_minutes = 15
+give_up_after_minutes = 60
+
+[warnings]
+# Warnings shown on the Overview tab.
+# The Pi is hot above this processor temperature (°C).
+temp_c = 75
+# Storage (the SD card) is getting full above this (%).
+disk_pct = 80
+# A job (pings, speed test, system reading...) failed within this many hours.
+job_failed_hours = 24
+# The latest ping to this city is "well above usual" when it is this many ms or
+# more above its usual (the median of the last ping_baseline_hours on the same
+# connection), or when it failed. Needs at least ping_baseline_min_readings.
+ping_city = "Johannesburg"
+ping_rise_ms = 20
+ping_baseline_hours = 24
+ping_baseline_min_readings = 12
+
+[archive]
+# Every reading is kept in full detail for this many days (183 = about 6 months). Each finished
+# hour is also summarised (average, highest, lowest) into tables that are kept for good, and
+# the 7-day, 30-day and 1-year charts are drawn from those. Detail older than this is deleted
+# once its hour is summarised. At least 7.
+keep_full_days = 183
+# The summary and clean-up run every hour at this many minutes and seconds past ("MM:SS").
+run_at = "03:30"
+
+[web]
+# "production" (the live site, runs every job) or "dev" (the dev site: web page only, a DEV banner,
+# home network only, no pings, speed tests or actions on the Pi).
+environment = "production"
+host = "0.0.0.0"
+port = 8080
+# Only answer these networks (list of CIDR ranges). Empty = answer anyone (production sits behind
+# Caddy). On dev, empty means the private ranges only; the real dev settings name the home network.
+local_only_networks = []
+# Chart.js from the Debian package libjs-chart.js, stored on the Pi.
+chartjs_path = "/usr/share/javascript/chart.js/chart.min.js"
+
+[storage]
+# Relative to the code folder, or absolute. On the Pi the real settings use ~/dev/pi-monitor/data,
+# outside the code, so deploys never touch it.
+data_dir = "data"
+# Database file name inside data_dir (dev uses its own copy, pi-monitor-dev.sqlite3).
+db_file = "pi-monitor.sqlite3"
+
+[network]
+# The internet package's speeds in Mbps, for the health score and the "% of package" figures.
+# Leave empty ("") until known; those figures are then hidden and left out of the score.
+package_download_mbps = ""
+package_upload_mbps = ""

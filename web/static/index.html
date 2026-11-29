@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Raspberry Pi Monitor</title>
+<link rel="icon" href="/favicon.ico?v=2" sizes="32x32">
+<link rel="icon" href="/favicon.svg?v=2" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=2">
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#0f172a">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<!-- Shown only on the dev site (see app.js: loadVersion). -->
+<div class="env-banner dev" id="dev-banner" hidden>DEV site: test copy of the data, home network only. Not the live site.</div>
+<header>
+  <h1>Raspberry Pi Monitor</h1>
+  <!-- One link per tab. More tabs (e.g. Gaming, or controls later) slot in here. -->
+  <nav id="tabs" aria-label="Sections">
+    <a href="/" data-tab="overview">Overview</a>
+    <a href="/system" data-tab="system">System</a>
+    <a href="/network" data-tab="network">Network</a>
+    <a href="/events" data-tab="events">Events</a>
+  </nav>
+</header>
+
+<main>
+  <!-- Shown when the hourly check finds production doesn't match main on GitHub. -->
+  <div class="env-banner warn" id="sync-banner" role="alert" hidden></div>
+  <!-- ===== Overview ===== -->
+  <section class="tab" id="tab-overview" hidden>
+    <div class="card" id="ov-warn-card">
+      <h2>Warnings</h2>
+      <ul class="warnings sk-block-sm" id="ov-warnings" data-sk="overview"><li class="muted">Loading…</li></ul>
+    </div>
+    <div class="tiles">
+      <div class="card tile"><span class="lbl">Temperature</span><span class="val" id="ov-temp" data-sk="overview">–</span><span class="sub" id="ov-temp-sub"></span></div>
+      <div class="card tile"><span class="lbl">Processor</span><span class="val" id="ov-cpu" data-sk="overview">–</span><span class="sub" id="ov-cpu-sub"></span></div>
+      <div class="card tile"><span class="lbl">Memory</span><span class="val" id="ov-mem" data-sk="overview">–</span><span class="sub" id="ov-mem-sub"></span></div>
+      <div class="card tile"><span class="lbl">Storage</span><span class="val" id="ov-disk" data-sk="overview">–</span><span class="sub" id="ov-disk-sub"></span></div>
+    </div>
+    <div class="two">
+      <div class="card">
+        <h2>Last speed test</h2>
+        <div class="big"><div><span class="lbl">Download</span><span id="ov-dl" data-sk="overview">–</span><small>Mbps</small></div>
+          <div><span class="lbl">Upload</span><span id="ov-ul" data-sk="overview">–</span><small>Mbps</small></div>
+          <div><span class="lbl">Ping</span><span id="ov-lat" data-sk="overview">–</span><small>ms</small></div></div>
+        <p class="meta" id="ov-speed-meta" data-sk="overview">No speed tests yet.</p>
+        <p class="meta warn" id="ov-speed-last"></p>
+      </div>
+      <div class="card">
+        <h2 id="ov-ping-title">Latest Johannesburg ping</h2>
+        <div id="ov-ping" class="sk-block-sm" data-sk="overview"><p class="muted">No pings yet.</p></div>
+      </div>
+    </div>
+    <p class="meta" id="ov-meta" data-sk="overview"></p>
+  </section>
+
+  <!-- ===== System ===== -->
+  <section class="tab" id="tab-system" hidden>
+    <div class="card">
+      <h2>Right now <span class="hint" id="sys-when"></span></h2>
+      <dl class="facts sk-block" id="sys-facts" data-sk="system"></dl>
+    </div>
+    <div class="card">
+      <h2>The monitor's jobs</h2>
+      <div class="scroll sk-block" data-sk="system">
+        <table class="list"><thead><tr><th>Job</th><th>Last ran</th><th>Result</th><th>Next run</th></tr></thead>
+          <tbody id="sys-jobs"></tbody></table>
+      </div>
+    </div>
+    <div class="card bar">
+      <div class="seg" id="sys-range" role="group" aria-label="Time range">
+        <button type="button" data-v="24h" class="on" aria-pressed="true">24 hours</button><button type="button" data-v="7d" aria-pressed="false">7 days</button><button type="button" data-v="30d" aria-pressed="false">30 days</button><button type="button" data-v="1y" aria-pressed="false">1 year</button>
+      </div>
+    </div>
+    <section class="card"><h2>Temperature</h2><div class="chart" data-sk="syschart"><canvas id="c-temp"></canvas></div></section>
+    <section class="card"><h2>Processor use</h2><div class="chart" data-sk="syschart"><canvas id="c-cpu"></canvas></div></section>
+    <section class="card"><h2>Memory use</h2><div class="chart" data-sk="syschart"><canvas id="c-mem"></canvas></div></section>
+    <section class="card"><h2>Storage used</h2><div class="chart" data-sk="syschart"><canvas id="c-disk"></canvas></div></section>
+  </section>
+
+  <!-- ===== Network (the original network monitor page) ===== -->
+  <section class="tab" id="tab-network" hidden>
+    <div class="card bar">
+      <div class="seg" id="range" role="group" aria-label="Time range">
+        <button type="button" data-v="24h" class="on" aria-pressed="true">24 hours</button><button type="button" data-v="7d" aria-pressed="false">7 days</button><button type="button" data-v="30d" aria-pressed="false">30 days</button><button type="button" data-v="1y" aria-pressed="false">1 year</button>
+      </div>
+      <div class="seg" id="conn" role="group" aria-label="Connection">
+        <button type="button" data-v="all" class="on" aria-pressed="true">Both</button><button type="button" data-v="wifi" aria-pressed="false">Wi-Fi</button><button type="button" data-v="cable" aria-pressed="false">Cable</button>
+      </div>
+    </div>
+    <div class="two">
+      <div class="card" id="speed-now">
+        <h2>Latest speed test</h2>
+        <div class="big"><div><span class="lbl">Download</span><span id="dl" data-sk="latest">–</span><small>Mbps</small></div>
+          <div><span class="lbl">Upload</span><span id="ul" data-sk="latest">–</span><small>Mbps</small></div>
+          <div><span class="lbl">Ping</span><span id="lat" data-sk="latest">–</span><small>ms</small></div></div>
+        <p class="meta" id="speed-meta" data-sk="latest">No speed tests yet.</p>
+        <p class="meta warn" id="speed-last"></p>
+      </div>
+      <div class="card" id="ping-now">
+        <h2>Latest ping per city</h2>
+        <div class="scroll sk-block-sm" data-sk="latest">
+        <table class="mini"><thead><tr><th>City</th><th>Connection</th><th>Median</th><th>Loss</th><th>When</th></tr></thead>
+          <tbody id="ping-rows"><tr><td colspan="5">No pings yet.</td></tr></tbody></table>
+        </div>
+      </div>
+    </div>
+    <section class="card"><h2>Download speed</h2><div class="chart" data-sk="speed"><canvas id="c-dl"></canvas></div></section>
+    <section class="card"><h2>Upload speed</h2><div class="chart" data-sk="speed"><canvas id="c-ul"></canvas></div></section>
+    <section class="card">
+      <h2>Delay per city <span class="hint">(median ping; log scale; cable shown dashed)</span></h2>
+      <div class="chart tall" data-sk="pings"><canvas id="c-ping"></canvas></div>
+    </section>
+    <section class="card">
+      <h2>Recent speed tests</h2>
+      <div class="scroll sk-block" data-sk="table">
+        <table class="list"><thead><tr><th>When</th><th>Connection</th><th>Result</th><th>Down</th><th>Up</th><th>Ping</th><th>Server</th><th>Busy check / reason</th></tr></thead>
+          <tbody id="st-rows"></tbody></table>
+      </div>
+    </section>
+    <section class="card">
+      <h2>Weekly restarts</h2>
+      <div class="scroll sk-block-sm" data-sk="restarts">
+        <table class="list"><thead><tr><th>Due</th><th>Started</th><th>Waited</th><th>Restarted</th><th>Back up</th></tr></thead>
+          <tbody id="rs-rows"></tbody></table>
+      </div>
+    </section>
+  </section>
+
+  <!-- ===== Events ===== -->
+  <section class="tab" id="tab-events" hidden>
+    <div class="card bar">
+      <label for="ev-type">Show</label>
+      <select id="ev-type"><option value="all">All events</option></select>
+    </div>
+    <div class="card stateful" id="ev-box">
+      <ol class="timeline sk-block" id="ev-list" data-sk="events"><li class="muted">Loading…</li></ol>
+    </div>
+  </section>
+
+  <p class="foot" id="foot"></p>
+  <p class="foot" id="version"></p>
+</main>
+
+<!-- Shown when none of the readings can be loaded (Pi off, home line down, or pi-monitor stopped). -->
+<div class="offline" id="offline" role="alert" hidden>
+  <div class="card">
+    <h2>Pi unreachable</h2>
+    <p id="offline-last"></p>
+    <p class="muted">Trying again every few seconds. Live readings come back by themselves.</p>
+    <p><button type="button" class="btn" id="offline-retry">Try again now</button></p>
+  </div>
+</div>
+
+<script src="/vendor/chart.js"></script>
+<script src="/static/app.js"></script>
+</body>
+</html>

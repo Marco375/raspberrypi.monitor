@@ -1,0 +1,19 @@
+# Never commit: databases, real settings, logs, backups, secrets, Python environments.
+data/
+backups/
+logs/
+*.log
+*.sqlite3
+*.sqlite3-*
+*.db
+config/*
+!config/settings.example.toml
+.env
+.env.*
+*.pem
+*.key
+id_*
+.venv/
+.venv-tools/
+__pycache__/
+.pytest_cache/
